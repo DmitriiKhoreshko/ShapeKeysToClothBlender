@@ -3,11 +3,11 @@ import bpy
 import bmesh
 
 # Укажи имена объектов
-SOURCE_NAME = "G9 Girl"  # SOURCE MESH (тело)
-TARGET_NAME = "CW Katie High Heels - Simplified.001"  # TARGET MESH (одежда)
+SOURCE_NAME = ""  # SOURCE MESH (тело)
+TARGET_NAME = ""  # TARGET MESH (одежда)
 
 # Имя вертекс-группы исключения на объекте одежды (оставьте "" или None, если группа не нужна)
-EXCLUDE_VERTEX_GROUP = "Pin"  
+EXCLUDE_VERTEX_GROUP = ""  
 
 KEY_WORDS = ['None']  # Ограничение по ключевым словам
 
