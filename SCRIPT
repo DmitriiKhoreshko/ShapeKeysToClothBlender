@@ -3,8 +3,11 @@ import bpy
 import bmesh
 
 # Укажи имена объектов
-SOURCE_NAME = ""  # SOURCE MESH (тело)
-TARGET_NAME = ""  # TARGET MESH (одежда)
+SOURCE_NAME = "G9 Girl"  # SOURCE MESH (тело)
+TARGET_NAME = "CW Katie High Heels - Simplified.001"  # TARGET MESH (одежда)
+
+# Имя вертекс-группы исключения на объекте одежды (оставьте "" или None, если группа не нужна)
+EXCLUDE_VERTEX_GROUP = "Pin"  
 
 KEY_WORDS = ['None']  # Ограничение по ключевым словам
 
@@ -32,10 +35,8 @@ def cleanup(MESH):
     if not mesh.data.shape_keys:
         return
     for shape in mesh.data.shape_keys.key_blocks:
-        if type(shape.value) == float:
+        if isinstance(shape.value, (float, int)):
             shape.value = 0.0
-        elif type(shape.value) == int:
-            shape.value = 0
     bpy.context.view_layer.update()
     Anim_update()
 
@@ -55,23 +56,19 @@ def create_perfect_proxy(source_obj):
     proxy = bpy.context.view_layer.objects.active
     proxy.name = "TEMP_BODY_PROXY"
     
-    # Чтобы bmesh не сломал шейп-кеи, мы должны чистить их через Edit Mode.
-    # Когда Blender удаляет геометрию в Edit Mode, он удаляет её сразу из всех ключей формы!
     bpy.ops.object.mode_set(mode='EDIT')
-    
     bm = bmesh.from_edit_mesh(proxy.data)
     
-    # 1. Находим и удаляем ребра, у которых больше 2 полигонов (ошибка Edges with more than two polygons)
+    # 1. Удаляем не-манифолдные ребра
     bad_edges = [e for e in bm.edges if len(e.link_faces) > 2]
     if bad_edges:
-        print(f"🗑️ Код нашел и удаляет {len(bad_edges)} не-манифолдных ребер в Edit Mode...")
+        print(f"🗑️ Удаление {len(bad_edges)} не-манифолдных ребер...")
         bmesh.ops.delete(bm, geom=bad_edges, context='EDGES')
     
-    # 2. Сразу же триангулируем вогнутые полигоны (ошибка Concave polygons)
+    # 2. Триангулируем вогнутые полигоны
     print("📐 Триангулируем сетку прокси...")
     bmesh.ops.triangulate(bm, faces=bm.faces[:])
     
-    # Обновляем меш и возвращаемся в Object Mode
     bmesh.update_edit_mesh(proxy.data)
     bpy.ops.object.mode_set(mode='OBJECT')
     
@@ -90,13 +87,21 @@ def main(source, target):
     body = source
     cloth = target
 
-    # Создаем кристально чистый прокси с исправленной геометрией во всех шейп-кеях
+    # Создаем прокси
     proxy_body = create_perfect_proxy(body)
 
     # Добавляем Surface Deform модификатор к одежде
     surf_def = cloth.modifiers.new(name="SurfaceDeform", type='SURFACE_DEFORM')
     surf_def.target = proxy_body
-    surf_def.falloff = 4.0  # Возвращаем стандартный рабочий falloff
+    surf_def.falloff = 4.0
+
+    # Настройка вертекс-группы исключения
+    if EXCLUDE_VERTEX_GROUP and EXCLUDE_VERTEX_GROUP in cloth.vertex_groups:
+        surf_def.vertex_group = EXCLUDE_VERTEX_GROUP
+        surf_def.invert_vertex_group = True  # Инвертируем: группа исключается из деформации
+        print(f"🔒 Применена группа исключения: '{EXCLUDE_VERTEX_GROUP}' (инвертировано)")
+    elif EXCLUDE_VERTEX_GROUP:
+        print(f"⚠️ Вертекс-группа '{EXCLUDE_VERTEX_GROUP}' не найдена на объекте {cloth.name}, привязка без группы.")
 
     # Привязываем (Bind)
     bpy.context.view_layer.objects.active = cloth
@@ -116,14 +121,9 @@ def main(source, target):
         if key.name == "Basis":
             continue
             
-        if KEY_WORDS[0] == 'None':
-            pass
-        elif any(p in key.name for p in KEY_WORDS):
-            pass
-        else:
+        if KEY_WORDS[0] != 'None' and not any(p in key.name for p in KEY_WORDS):
             continue
             
-        # Находим шейп-кей на ПРОКСИ-теле и активируем его
         proxy_key = proxy_body.data.shape_keys.key_blocks.get(key.name)
         if not proxy_key:
             print(f"⚠️ Ключ {key.name} не найден на прокси")
@@ -144,18 +144,17 @@ def main(source, target):
         new_key = cloth.data.shape_keys.key_blocks[-1]
         new_key.name = key.name
 
-        # Возвращаем значение прокси обратно
+        # Сбрасываем значение прокси
         proxy_key.value = 0.0
         bpy.context.view_layer.update()
         Anim_update()
 
-    # Очистка сцены от временного модификатора
+    # Очистка
     bpy.ops.object.select_all(action='DESELECT')
     cloth.select_set(True)
     bpy.context.view_layer.objects.active = cloth
     bpy.ops.object.modifier_remove(modifier="SurfaceDeform")
     
-    # Удаляем прокси
     bpy.data.objects.remove(proxy_body, do_unlink=True)
     
     print("🎉 Скрипт успешно завершен! Проверьте вкладку Shape Keys у одежды.")
